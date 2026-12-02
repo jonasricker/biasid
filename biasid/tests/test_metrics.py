@@ -13,6 +13,7 @@ from biasid.metrics import (
     batched_binary_accuracy,
     batched_binary_auroc,
     batched_binary_average_precision,
+    bootstrap,
     compute_ci,
 )
 
@@ -92,6 +93,80 @@ def test_average_over_fake_subsets_keeps_real_subsets_separate():
     ]
     torch.testing.assert_close(result.iloc[0]["score"].estimate, torch.tensor(0.3, dtype=torch.float64))
     torch.testing.assert_close(result.iloc[1]["score"].estimate, torch.tensor(0.7, dtype=torch.float64))
+
+
+def test_bootstrap_warns_when_inputs_have_different_lengths():
+    batch_count = 8
+
+    def statistic(real_scores, fake_scores):
+        if real_scores.ndim == 2:
+            assert real_scores.shape == (batch_count, 2)
+            assert fake_scores.shape == (batch_count, 3)
+        return real_scores.mean(dim=-1) + fake_scores.mean(dim=-1)
+
+    with pytest.warns(RuntimeWarning, match="inputs of different lengths"):
+        result = bootstrap(
+            inputs={
+                "real_scores": torch.tensor([0.1, 0.2]),
+                "fake_scores": torch.tensor([0.3, 0.4, 0.5]),
+            },
+            statistic=statistic,
+            B=batch_count,
+        )
+
+    assert result.bootstrap_statistics.shape == (batch_count,)
+
+
+def test_bootstrap_reuses_indices_for_equal_length_real_and_fake_inputs():
+    sample_count = 5
+
+    def statistic(real_scores, fake_scores):
+        return torch.stack([real_scores, fake_scores - 100], dim=-1)
+
+    result = bootstrap(
+        inputs={
+            "real_scores": torch.arange(sample_count, dtype=torch.float),
+            "fake_scores": torch.arange(sample_count, dtype=torch.float) + 100,
+        },
+        statistic=statistic,
+        B=8,
+        seed=0,
+    )
+
+    torch.testing.assert_close(result.bootstrap_statistics[..., 0], result.bootstrap_statistics[..., 1])
+
+
+def test_bootstrap_reuses_indices_for_versions_within_each_class():
+    batch_count = 8
+    sample_count = 5
+
+    def statistic(real_clean, fake_clean, real_transformed, fake_transformed):
+        return torch.stack(
+            [
+                real_clean,
+                real_transformed[1] - 10,
+                fake_clean - 100,
+                fake_transformed[1] - 120,
+            ],
+            dim=-1,
+        )
+
+    result = bootstrap(
+        inputs={
+            "real_clean": torch.arange(sample_count, dtype=torch.float),
+            "fake_clean": torch.arange(sample_count, dtype=torch.float) + 100,
+            "real_transformed": {1: torch.arange(sample_count, dtype=torch.float) + 10},
+            "fake_transformed": {1: torch.arange(sample_count, dtype=torch.float) + 120},
+        },
+        statistic=statistic,
+        B=batch_count,
+        seed=0,
+    )
+
+    sampled = result.bootstrap_statistics
+    torch.testing.assert_close(sampled[..., 0], sampled[..., 1])
+    torch.testing.assert_close(sampled[..., 2], sampled[..., 3])
+    torch.testing.assert_close(sampled[..., 0], sampled[..., 2])
 
 
 @pytest.fixture

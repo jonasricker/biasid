@@ -1,3 +1,4 @@
+import warnings
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from functools import partial
@@ -247,19 +248,33 @@ def bootstrap(
     """
     Compute statistic with bootstrapping.
     """
-    first_input = next(iter(inputs.values()))
-    first_tensor = first_input if isinstance(first_input, Tensor) else next(iter(first_input.values()))
-    sample_count = first_tensor.shape[0]
     estimate = statistic(**inputs)
 
     generator = torch.Generator().manual_seed(seed)
-    indices = torch.randint(
-        sample_count,
-        (B, sample_count),
-        generator=generator,
-    )
 
-    sampled = {name: _sample_input(input_data, indices) for name, input_data in inputs.items()}
+    sample_counts = {
+        name: (input_data if isinstance(input_data, Tensor) else next(iter(input_data.values()))).shape[0]
+        for name, input_data in inputs.items()
+    }
+    if len(set(sample_counts.values())) > 1:
+        warnings.warn("Found inputs of different lengths, bootstrap samples are not paired", RuntimeWarning)
+
+    indices_by_count = {}
+    sampled = {}
+    for name, input_data in inputs.items():
+        sample_count = sample_counts[name]
+        if sample_count not in indices_by_count:
+            indices = torch.randint(
+                sample_count,
+                (B, sample_count),
+                generator=generator,
+            )
+            indices_by_count[sample_count] = indices
+        else:
+            indices = indices_by_count[sample_count]
+
+        sampled[name] = _sample_input(input_data, indices)
+
     bootstrap_statistics = statistic(**sampled)
 
     ci_lower, ci_upper = compute_ci(bootstrap_statistics, confidence_level=0.95)
