@@ -63,3 +63,6 @@ if __name__ == "__main__":
     create_bias_plot(result=metrics, real_subset="real", fake_subset="fake")
     plt.savefig("output/plots/jpeg.png")
 ```
+
+## Notes
+- It is expected that the real and fake dataset contain the same number of images. If they are semantically aligned, they should have the same order s.t. during bootstrapping the matching is preserved.
