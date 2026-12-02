@@ -1,6 +1,6 @@
 [project]
 name = "biasid"
-version = "1.0.0"
+version = "1.0.1"
 description = "biasid - a tool for analyzing transformation bias and robustness of AI-generated image detectors"
 readme = "README.md"
 requires-python = ">=3.12"
